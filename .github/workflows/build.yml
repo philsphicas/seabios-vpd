@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential binutils git patch python3 qemu-system-x86
+          sudo apt-get install -y --no-install-recommends build-essential binutils git patch python3 qemu-system-x86 swtpm
       - name: Build, test and package
         run: make check smoke dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

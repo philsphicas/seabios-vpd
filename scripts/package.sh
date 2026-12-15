@@ -21,10 +21,10 @@ printf '%s\n' "$version" > "$source_dir/VERSION"
 cp "$WORK/upstream.tar" "$source_dir/"
 (cd "$source_dir" && sha256sum upstream.tar > upstream.sha256)
 tar -czf "$assets/$name.tar.gz" -C "$WORK/package" "$name"
-cp "$WORK/bios-vpd.bin" LICENSE NOTICE platform/COPYING.GPL-3.0 \
-    platform/COPYING.LGPL-3.0 "$assets/"
-(cd "$assets" && sha256sum bios-vpd.bin "$name.tar.gz" LICENSE NOTICE \
-    COPYING.GPL-3.0 COPYING.LGPL-3.0 > SHA256SUMS)
+cp "$WORK/bios-vpd.bin" "$WORK/bios-vpd-normalized-smbios.bin" LICENSE NOTICE \
+    platform/COPYING.GPL-3.0 platform/COPYING.LGPL-3.0 "$assets/"
+(cd "$assets" && sha256sum bios-vpd.bin bios-vpd-normalized-smbios.bin "$name.tar.gz" \
+    LICENSE NOTICE COPYING.GPL-3.0 COPYING.LGPL-3.0 > SHA256SUMS)
 rm -rf -- "${DIST:?}"
 mv "$assets" "$DIST"
 echo "Release files: $DIST/"

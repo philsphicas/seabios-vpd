@@ -32,6 +32,10 @@ qemu-system-x86_64 \
 
 Both options are optional. Omitting them retains standard SeaBIOS behavior.
 
+Releases also include `bios-vpd-normalized-smbios.bin`, a build that measures
+the SMBIOS tables differently; see
+[Normalized SMBIOS measurement](#normalized-smbios-measurement).
+
 ### Certificate VPD
 
 `certificate-vpd.bin` contains a Google CBMEM VPD container with one `cert`
@@ -73,28 +77,69 @@ The value must be exactly one ASCII byte. Invalid values halt boot with a
 diagnostic when the option is evaluated. Firmware updates can change TPM PCR
 measurements.
 
+### Normalized SMBIOS measurement
+
+SeaBIOS measures the SMBIOS structure table into TPM PCR1. The table describes
+the machine's identity and resources, so a guest that seals secrets to PCR1
+(for example a disk key) cannot unseal them after its serial number, UUID,
+CPU count or memory size changes, as when a VM image is copied or resized.
+
+`bios-vpd-normalized-smbios.bin` is built with
+`CONFIG_TCGBIOS_NORMALIZED_SMBIOS=y`. It measures a copy of the table in
+which:
+
+- the type 1 (System Information) UUID is zeroed and its serial number is
+  replaced by `-`, and
+- the type 4 (Processor), 16 (Physical Memory Array), 17 (Memory Device),
+  19 (Memory Array Mapped Address) and 20 (Memory Device Mapped Address)
+  structures are left out.
+
+Everything else is still measured, including the type 0 BIOS strings, the rest
+of type 1 (manufacturer, product, version, SKU and family), and other serial
+numbers, such as those of types 2 and 3. The guest still sees the real tables.
+If the table cannot be parsed or copied, or another type 1 field shares the
+serial number's string, the build measures the table unchanged, as the default
+build does, and logs `TCGBIOS: measuring SMBIOS tables
+unnormalized` to the debug console. The TPM event log records the digest of
+the normalized copy, so checking it against the guest-visible tables requires
+applying the same normalization.
+
+PCR1 then no longer attests the serial number, UUID, CPUs or memory. Use the
+default `bios-vpd.bin`, which measures the table as standard SeaBIOS does, to
+match physical hardware.
+
+When QEMU does not supply a type 0 structure, SeaBIOS adds one with its version,
+which names the seabios-vpd release and build. PCR1 therefore changes between
+releases and between the two builds; keep a guest on the firmware file it
+sealed its secrets with.
+
 ## Build
 
 Build from an x86-64 Linux checkout. On Ubuntu 24.04, install the build and test
 dependencies:
 
 ```sh
-sudo apt-get install build-essential binutils git patch python3 qemu-system-x86
+sudo apt-get install build-essential binutils git patch python3 qemu-system-x86 swtpm
 make
 ```
 
-The firmware is written to `.build/bios-vpd.bin`.
+The firmware is written to `.build/bios-vpd.bin` and the normalized SMBIOS build
+to `.build/bios-vpd-normalized-smbios.bin`.
 
 | Command | Result |
 |---|---|
+| `make bios-default` | Builds only `bios-vpd.bin`. |
+| `make bios-normalized-smbios` | Builds only `bios-vpd-normalized-smbios.bin`. |
 | `make test` | Runs firmware and packaging tests. |
 | `make check` | Runs tests and builds the firmware. |
-| `make smoke` | Exercises the firmware in QEMU on `q35` and `pc`. |
+| `make smoke` | Exercises the firmware in QEMU on `q35` and `pc`, and its PCR1 measurement with a software TPM. |
 | `make dist` | Builds and packages release files in `dist/`. |
 | `make clean` | Removes build and package outputs. |
 
 The upstream version and commit are pinned in [`config.mk`](config.mk).
-Firmware configuration is in [`config/seabios.config`](config/seabios.config).
+Firmware configuration is in [`config/seabios.config`](config/seabios.config);
+the normalized SMBIOS build adds
+[`config/normalized-smbios.config`](config/normalized-smbios.config).
 
 Release source archives contain this repository's code and the upstream
 SeaBIOS source. Extract an archive and run `make` inside its directory to build it.
