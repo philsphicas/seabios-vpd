@@ -104,9 +104,14 @@ unnormalized` to the debug console. The TPM event log records the digest of
 the normalized copy, so checking it against the guest-visible tables requires
 applying the same normalization.
 
-PCR1 then no longer attests the serial number, UUID, CPUs or memory. Use the
-default `bios-vpd.bin`, which measures the table as standard SeaBIOS does, to
-match physical hardware.
+PCR1 then no longer attests the serial number's value, the UUID, or what the
+left-out structures say about the CPUs and memory. It stays the same across
+changes to only those. It still changes when anything else in the table does:
+for example when a type 1 serial number is added or removed (the copy keeps
+whether there is one), when another structure that QEMU is configured to emit
+depends on the CPUs or memory, or when the table is measured unchanged. Use
+the default `bios-vpd.bin`, which measures the table as standard SeaBIOS does,
+to match physical hardware.
 
 When QEMU does not supply a type 0 structure, SeaBIOS adds one with its version,
 which names the seabios-vpd release and build. PCR1 therefore changes between
