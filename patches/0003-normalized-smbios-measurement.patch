@@ -1,0 +1,97 @@
+SPDX-License-Identifier: LGPL-3.0-only
+
+diff --git a/src/tcgbios.c b/src/tcgbios.c
+--- a/src/tcgbios.c
++++ b/src/tcgbios.c
+@@ -1052,6 +1052,75 @@
+                                    sizeof(evt_separator));
+ }
+ 
++/*
++ * Copy the SMBIOS structure table src (len bytes) to dst without what
++ * varies between instances of one machine: the type 1 UUID and serial
++ * number (replaced by fixed values) and the CPU and memory structures
++ * (types 4, 16, 17, 19 and 20, left out). The guest still sees the real
++ * tables; only the measurement into PCR1 uses the copy. Returns the
++ * copy's length, at most len.
++ */
++static u32
++smbios_measured_copy(const u8 *src, u32 len, u8 *dst)
++{
++    u32 in = 0, out = 0;
++    while (in + sizeof(struct smbios_structure_header) <= len) {
++        const struct smbios_structure_header *h = (const void *)&src[in];
++        u32 fmt = h->length;
++        if (fmt < sizeof(*h) || in + fmt + 2 > len)
++            break;
++        u32 end = in + fmt;
++        while (end + 1 < len && (src[end] || src[end + 1]))
++            end++;
++        end += 2;
++        if (end > len)
++            break;
++        switch (h->type) {
++        case 4: case 16: case 17: case 19: case 20:
++            break;
++        case 1: {
++            memcpy(&dst[out], &src[in], fmt);
++            struct smbios_type_1 *t1 = (void *)&dst[out];
++            u8 serial = 0;
++            if (fmt >= offsetof(struct smbios_type_1, uuid) + sizeof(t1->uuid))
++                memset(t1->uuid, 0, sizeof(t1->uuid));
++            if (fmt > offsetof(struct smbios_type_1, serial_number_str))
++                serial = t1->serial_number_str;
++            out += fmt;
++            u32 p = in + fmt;
++            if (!src[p]) {
++                /* No strings: the set is two NULs. */
++                dst[out++] = 0;
++                dst[out++] = 0;
++                break;
++            }
++            for (u8 idx = 1; src[p]; idx++) {
++                u32 s = p;
++                while (src[p])
++                    p++;
++                if (idx == serial) {
++                    dst[out++] = '-';
++                } else {
++                    memcpy(&dst[out], &src[s], p - s);
++                    out += p - s;
++                }
++                dst[out++] = 0;
++                p++;
++            }
++            dst[out++] = 0;
++            break;
++        }
++        default:
++            memcpy(&dst[out], &src[in], end - in);
++            out += end - in;
++        }
++        in = end;
++        if (h->type == 127)
++            break;
++    }
++    return out;
++}
++
+ static void
+ tpm_smbios_measure(void)
+ {
+@@ -1067,7 +1136,14 @@
+     if (!smbios_tables)
+         return;
+ 
+-    sha1((const u8 *)smbios_tables, smbios_len, pcctes.digest);
++    u8 *copy = malloc_tmp(smbios_len);
++    if (copy) {
++        u32 n = smbios_measured_copy(smbios_tables, smbios_len, copy);
++        sha1(copy, n, pcctes.digest);
++        free(copy);
++    } else {
++        sha1((const u8 *)smbios_tables, smbios_len, pcctes.digest);
++    }
+     tpm_add_measurement_to_log(1,
+                                EV_EVENT_TAG,
+                                (const char *)&pcctes, sizeof(pcctes),

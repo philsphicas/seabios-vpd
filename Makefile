@@ -8,7 +8,8 @@ include config.mk
 WORK := .build
 DIST := dist
 PATCHES := patches/0001-tpm-platform-authorization.patch \
-    patches/0002-certificate-vpd.patch
+    patches/0002-certificate-vpd.patch \
+    patches/0003-normalized-smbios-measurement.patch
 HEADERS := platform/compat-fw-cfg.h platform/cert-vpd.h
 export WORK DIST
 export PYTHONDONTWRITEBYTECODE := 1
