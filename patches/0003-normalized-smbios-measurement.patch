@@ -1,0 +1,143 @@
+SPDX-License-Identifier: LGPL-3.0-only
+
+diff --git a/src/Kconfig b/src/Kconfig
+--- a/src/Kconfig
++++ b/src/Kconfig
+@@ -478,6 +478,19 @@
+         help
+             Provide TPM support along with TCG BIOS extensions
+ 
++    config TCGBIOS_NORMALIZED_SMBIOS
++        depends on TCGBIOS
++        bool "Measure normalized SMBIOS tables into PCR1"
++        default n
++        help
++            Measure a normalized copy of the SMBIOS structure table
++            into PCR1: the type 1 UUID is zeroed, the type 1 serial
++            number is replaced by "-", and the CPU and memory
++            structures (types 4, 16, 17, 19 and 20) are left out. The
++            guest still sees the real tables. A guest that seals
++            secrets to PCR1 can then unseal them with another serial
++            number, UUID, CPU count or memory size.
++
+ endmenu
+ 
+ menu "BIOS Tables"
+diff --git a/src/tcgbios.c b/src/tcgbios.c
+--- a/src/tcgbios.c
++++ b/src/tcgbios.c
+@@ -1052,6 +1052,88 @@
+                                    sizeof(evt_separator));
+ }
+ 
++/*
++ * Copy the SMBIOS structure table src (len bytes) to dst without what
++ * varies between instances of one machine: the type 1 UUID is zeroed,
++ * the type 1 serial number is replaced by "-", and the CPU and memory
++ * structures (types 4, 16, 17, 19 and 20) are left out. Bytes after the
++ * end-of-table structure (type 127) are copied unchanged. Returns the
++ * copy's length, at most len, or 0 if the table does not parse to its
++ * end or another type 1 field shares the serial number's string.
++ */
++static u32
++smbios_normalized_copy(const u8 *src, u32 len, u8 *dst)
++{
++    u32 in = 0, out = 0;
++    while (in < len) {
++        const struct smbios_structure_header *hdr = (const void *)&src[in];
++        if (len - in < sizeof(*hdr) + 2 || hdr->length < sizeof(*hdr)
++            || hdr->length > len - in - 2)
++            return 0;
++        /* The string set ends with two NULs; with no strings, it is two NULs. */
++        u32 strings = in + hdr->length, end = strings;
++        while (end + 1 < len && (src[end] || src[end + 1]))
++            end++;
++        if (end + 1 >= len)
++            return 0;
++        end += 2;
++
++        switch (hdr->type) {
++        case 4: case 16: case 17: case 19: case 20:
++            break;
++        case 1: {
++            memcpy(&dst[out], &src[in], hdr->length);
++            struct smbios_type_1 *t1 = (void *)&dst[out];
++            u32 serial = 0;
++            if (hdr->length > offsetof(struct smbios_type_1, serial_number_str))
++                serial = t1->serial_number_str;
++            if (hdr->length >= offsetof(struct smbios_type_1, uuid)
++                               + sizeof(t1->uuid))
++                memset(t1->uuid, 0, sizeof(t1->uuid));
++            out += hdr->length;
++            /* Fall back if another field shares the serial number's string. */
++            if (serial && (serial == t1->manufacturer_str
++                           || serial == t1->product_name_str
++                           || serial == t1->version_str
++                           || (hdr->length > offsetof(struct smbios_type_1,
++                                                      sku_number_str)
++                               && serial == t1->sku_number_str)
++                           || (hdr->length > offsetof(struct smbios_type_1,
++                                                      family_str)
++                               && serial == t1->family_str)))
++                return 0;
++            u32 p = strings;
++            if (!src[p] && end != strings + 2)
++                return 0;
++            for (u32 index = 1; src[p]; index++, p++) {
++                u32 start = p;
++                while (src[p])
++                    p++;
++                if (index == serial) {
++                    dst[out++] = '-';
++                } else {
++                    memcpy(&dst[out], &src[start], p - start);
++                    out += p - start;
++                }
++                dst[out++] = 0;
++            }
++            if (p == strings)
++                dst[out++] = 0;
++            dst[out++] = 0;
++            break;
++        }
++        case 127:
++            end = len;
++            /* fall through */
++        default:
++            memcpy(&dst[out], &src[in], end - in);
++            out += end - in;
++        }
++        in = end;
++    }
++    return out;
++}
++
+ static void
+ tpm_smbios_measure(void)
+ {
+@@ -1067,7 +1149,24 @@
+     if (!smbios_tables)
+         return;
+ 
+-    sha1((const u8 *)smbios_tables, smbios_len, pcctes.digest);
++    const u8 *measured = smbios_tables;
++    u32 measured_len = smbios_len;
++    u8 *copy = NULL;
++    if (CONFIG_TCGBIOS_NORMALIZED_SMBIOS) {
++        /* Without a normalized copy, measure the tables as they are. */
++        copy = malloc_tmp(smbios_len);
++        u32 copy_len = copy ? smbios_normalized_copy(smbios_tables, smbios_len,
++                                                     copy) : 0;
++        if (copy_len) {
++            measured = copy;
++            measured_len = copy_len;
++        } else {
++            dprintf(1, "TCGBIOS: measuring SMBIOS tables unnormalized\n");
++        }
++    }
++    sha1(measured, measured_len, pcctes.digest);
++    free(copy);
++
+     tpm_add_measurement_to_log(1,
+                                EV_EVENT_TAG,
+                                (const char *)&pcctes, sizeof(pcctes),

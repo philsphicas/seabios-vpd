@@ -8,7 +8,8 @@ include config.mk
 WORK := .build
 DIST := dist
 PATCHES := patches/0001-tpm-platform-authorization.patch \
-    patches/0002-certificate-vpd.patch
+    patches/0002-certificate-vpd.patch \
+    patches/0003-normalized-smbios-measurement.patch
 HEADERS := platform/compat-fw-cfg.h platform/cert-vpd.h
 export WORK DIST
 export PYTHONDONTWRITEBYTECODE := 1
@@ -53,6 +54,7 @@ bios: $(WORK)/seabios/.config
 
 test: $(WORK)/upstream.tar $(PATCHES)
 	CC="$(CC)" bash tests/tpm-prepboot.sh
+	CC="$(CC)" bash tests/smbios-measure.sh
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 	mkdir -p "$(WORK)/tests"
 	tar -xf "$(WORK)/upstream.tar" -C "$(WORK)/tests" src/std/acpi.h src/types.h src/romfile.h
