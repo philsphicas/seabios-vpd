@@ -97,10 +97,10 @@ which:
 Everything else is still measured, including the type 0 BIOS strings, the rest
 of type 1 (manufacturer, product, version, SKU and family), and other serial
 numbers, such as those of types 2 and 3. The guest still sees the real tables.
-If the table cannot be parsed or copied, or another type 1 field shares the
-serial number's string, the build measures the table unchanged, as the default
-build does, and logs `TCGBIOS: measuring SMBIOS tables
-unnormalized` to the debug console. The TPM event log records the digest of
+If the table cannot be parsed or copied, has a partial type 1 UUID, or another
+type 1 field shares the serial number's string, the build measures the table
+unchanged, as the default build does, and logs `TCGBIOS: measuring SMBIOS
+tables unnormalized` to the debug console. The TPM event log records the digest of
 the normalized copy, so checking it against the guest-visible tables requires
 applying the same normalization.
 

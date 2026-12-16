@@ -249,6 +249,13 @@ main(void)
     add(&empty, 127, NULL, 0, NULL, 0);
     expect_raw(&empty);
 
+    // So is a type 1 structure with a partial UUID.
+    const u8 partial_uuid[] = {1, 2, 0, 3, 0x11, 0x11, 0x11, 0x11};
+    struct table partial = {0};
+    add(&partial, 1, partial_uuid, sizeof(partial_uuid), strings, 3);
+    add(&partial, 127, NULL, 0, NULL, 0);
+    expect_raw(&partial);
+
     // Bytes after the end-of-table structure are still measured.
     build(&t, &golden, 0);
     build(&expected, &golden, 1);

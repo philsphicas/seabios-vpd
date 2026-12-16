@@ -26,7 +26,7 @@ diff --git a/src/Kconfig b/src/Kconfig
 diff --git a/src/tcgbios.c b/src/tcgbios.c
 --- a/src/tcgbios.c
 +++ b/src/tcgbios.c
-@@ -1052,6 +1052,88 @@
+@@ -1052,6 +1052,91 @@
                                     sizeof(evt_separator));
  }
  
@@ -37,7 +37,8 @@ diff --git a/src/tcgbios.c b/src/tcgbios.c
 + * structures (types 4, 16, 17, 19 and 20) are left out. Bytes after the
 + * end-of-table structure (type 127) are copied unchanged. Returns the
 + * copy's length, at most len, or 0 if the table does not parse to its
-+ * end or another type 1 field shares the serial number's string.
++ * end, has a partial type 1 UUID, or another type 1 field shares the
++ * serial number's string.
 + */
 +static u32
 +smbios_normalized_copy(const u8 *src, u32 len, u8 *dst)
@@ -65,9 +66,11 @@ diff --git a/src/tcgbios.c b/src/tcgbios.c
 +            u32 serial = 0;
 +            if (hdr->length > offsetof(struct smbios_type_1, serial_number_str))
 +                serial = t1->serial_number_str;
-+            if (hdr->length >= offsetof(struct smbios_type_1, uuid)
-+                               + sizeof(t1->uuid))
++            u32 uuid_end = offsetof(struct smbios_type_1, uuid) + sizeof(t1->uuid);
++            if (hdr->length >= uuid_end)
 +                memset(t1->uuid, 0, sizeof(t1->uuid));
++            else if (hdr->length > offsetof(struct smbios_type_1, uuid))
++                return 0;
 +            out += hdr->length;
 +            /* Fall back if another field shares the serial number's string. */
 +            if (serial && (serial == t1->manufacturer_str
@@ -115,7 +118,7 @@ diff --git a/src/tcgbios.c b/src/tcgbios.c
  static void
  tpm_smbios_measure(void)
  {
-@@ -1067,7 +1149,24 @@
+@@ -1067,7 +1152,24 @@
      if (!smbios_tables)
          return;
  
