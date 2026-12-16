@@ -228,6 +228,8 @@ main(void)
     changed.bios_version = "1.16.3-v2";
     build(&other, &changed, 1);
     assert(other.len != expected.len || memcmp(other.bytes, expected.bytes, other.len));
+    build(&t, &changed, 0);
+    expect_normalized(&t, &other);
 
     const char *strings[] = {"Example", "Product", "SN-0001", "model-a"};
     const char *no_serial[] = {"Example", "Product", "-", "model-a"};
