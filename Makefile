@@ -8,14 +8,15 @@ include config.mk
 WORK := .build
 DIST := dist
 PATCHES := patches/0001-tpm-platform-authorization.patch \
-    patches/0002-certificate-vpd.patch
+    patches/0002-certificate-vpd.patch \
+    patches/0003-normalized-smbios-measurement.patch
 HEADERS := platform/compat-fw-cfg.h platform/cert-vpd.h
 export WORK DIST
 export PYTHONDONTWRITEBYTECODE := 1
 PYTHON ?= python3
 CC := gcc
 
-.PHONY: all bios test check smoke dist clean
+.PHONY: all bios bios-default bios-normalized-smbios test check smoke dist clean
 all: bios
 
 $(WORK):
@@ -33,26 +34,39 @@ $(WORK)/upstream.tar: config.mk | $(WORK)
 	  mv "$@.tmp" "$@"; \
 	fi
 
-$(WORK)/seabios/.config: $(WORK)/upstream.tar $(PATCHES) $(HEADERS) config/seabios.config Makefile
-	rm -rf -- "$(WORK)/seabios"
-	mkdir -p "$(WORK)/seabios"
-	tar -xf "$(WORK)/upstream.tar" -C "$(WORK)/seabios"
-	@for patch in $(PATCHES); do \
-	  patch --batch --forward --fuzz=0 -p1 -d "$(WORK)/seabios" -i "$(CURDIR)/$$patch"; \
-	done
-	cp $(HEADERS) "$(WORK)/seabios/src/fw/"
-	@printf '%s\n' "$(UPSTREAM_VERSION)" > "$(WORK)/seabios/.version"
-	cp config/seabios.config "$@"
-	+$(MAKE) -C "$(WORK)/seabios" PYTHON="$(PYTHON)" olddefconfig
+# Each variant builds in $(WORK)/seabios-<variant> from config/seabios.config
+# and its fragment, and checks the resolved normalized-SMBIOS setting.
+BIOS_default := bios-vpd.bin
+BIOS_normalized-smbios := bios-vpd-normalized-smbios.bin
+CONFIG_normalized-smbios := config/normalized-smbios.config
+SMBIOS_default := \# CONFIG_TCGBIOS_NORMALIZED_SMBIOS is not set
+SMBIOS_normalized-smbios := CONFIG_TCGBIOS_NORMALIZED_SMBIOS=y
+SUFFIX_normalized-smbios := -normalized-smbios
 
-bios: $(WORK)/seabios/.config
+$(WORK)/seabios-%/.config: $(WORK)/upstream.tar $(PATCHES) $(HEADERS) \
+    $(wildcard config/*.config) Makefile
+	rm -rf -- "$(WORK)/seabios-$*"
+	mkdir -p "$(WORK)/seabios-$*"
+	tar -xf "$(WORK)/upstream.tar" -C "$(WORK)/seabios-$*"
+	@for patch in $(PATCHES); do \
+	  patch --batch --forward --fuzz=0 -p1 -d "$(WORK)/seabios-$*" -i "$(CURDIR)/$$patch"; \
+	done
+	cp $(HEADERS) "$(WORK)/seabios-$*/src/fw/"
+	@printf '%s\n' "$(UPSTREAM_VERSION)" > "$(WORK)/seabios-$*/.version"
+	cat config/seabios.config $(CONFIG_$*) > "$@"
+	+$(MAKE) -C "$(WORK)/seabios-$*" PYTHON="$(PYTHON)" olddefconfig
+	grep -qxF '$(SMBIOS_$*)' "$@" || { echo "$@: expected '$(SMBIOS_$*)'" >&2; exit 1; }
+
+bios: bios-default bios-normalized-smbios
+bios-default bios-normalized-smbios: bios-%: $(WORK)/seabios-%/.config
 	+version=$$(bash scripts/version.sh); \
-	  $(MAKE) -C "$(WORK)/seabios" PYTHON="$(PYTHON)" CC="$(CC)" \
-	    EXTRAVERSION="-seabios-vpd-$$version"
-	cp "$(WORK)/seabios/out/bios.bin" "$(WORK)/bios-vpd.bin"
+	  $(MAKE) -C "$(WORK)/seabios-$*" PYTHON="$(PYTHON)" CC="$(CC)" \
+	    EXTRAVERSION="-seabios-vpd-$$version$(SUFFIX_$*)"
+	cp "$(WORK)/seabios-$*/out/bios.bin" "$(WORK)/$(BIOS_$*)"
 
 test: $(WORK)/upstream.tar $(PATCHES)
 	CC="$(CC)" bash tests/tpm-prepboot.sh
+	CC="$(CC)" bash tests/smbios-measure.sh
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 	mkdir -p "$(WORK)/tests"
 	tar -xf "$(WORK)/upstream.tar" -C "$(WORK)/tests" src/std/acpi.h src/types.h src/romfile.h

@@ -28,6 +28,7 @@ class PackageTests(unittest.TestCase):
         self.work.mkdir()
         (self.work / "upstream.tar").write_bytes(b"synthetic source archive")
         (self.work / "bios-vpd.bin").write_bytes(b"synthetic firmware")
+        (self.work / "bios-vpd-normalized-smbios.bin").write_bytes(b"synthetic normalized firmware")
 
     def package(self):
         return subprocess.run(["bash", str(REPOSITORY / "scripts" / "package.sh")],
@@ -38,18 +39,24 @@ class PackageTests(unittest.TestCase):
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual({p.name for p in (self.root / "dist").iterdir()},
-                         {"bios-vpd.bin", "seabios-vpd-v0.1.0.tar.gz", "SHA256SUMS",
+                         {"bios-vpd.bin", "bios-vpd-normalized-smbios.bin",
+                          "seabios-vpd-v0.1.0.tar.gz", "SHA256SUMS",
                           "LICENSE", "NOTICE", "COPYING.GPL-3.0", "COPYING.LGPL-3.0"})
 
     def test_repackaging_replaces_previous_outputs(self):
         self.assertEqual(self.package().returncode, 0)
         (self.work / "bios-vpd.bin").write_bytes(b"updated firmware")
+        (self.work / "bios-vpd-normalized-smbios.bin").write_bytes(b"updated normalized firmware")
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "dist" / "bios-vpd.bin").read_bytes(), b"updated firmware")
-        check = subprocess.run(["sha256sum", "--check", "SHA256SUMS"],
+        self.assertEqual((self.root / "dist" / "bios-vpd-normalized-smbios.bin").read_bytes(),
+                         b"updated normalized firmware")
+        check = subprocess.run(["sha256sum", "--check", "--strict", "SHA256SUMS"],
                                cwd=self.root / "dist", capture_output=True, text=True)
         self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual({line.split(":")[0] for line in check.stdout.splitlines()},
+                         {p.name for p in (self.root / "dist").iterdir()} - {"SHA256SUMS"})
 
     def test_archive_contains_version_and_upstream_source(self):
         self.assertEqual(self.package().returncode, 0)
